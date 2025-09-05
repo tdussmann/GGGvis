@@ -1,0 +1,10 @@
+{
+  "name": "geogrid-visualizer-function",
+  "version": "1.0.0",
+  "description": "Serves the GeoGrid visualizer HTML page.",
+  "main": "index.js",
+  "dependencies": {},
+  "engines": {
+    "node": "20"
+  }
+}

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoGrid Visualization</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+   <style>
+        /* Custom styles to ensure full screen and proper centering */
+        body {
+            background-color: #1a202c; /* A dark background color */
+            color: #e2e8f0; /* Light text color */
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        /* Responsive grid adjustments */
+        #grid-container {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr); /* Changed to 4 columns for headers */
+            gap: 0.5rem; /* Gap between grid cells */
+            max-width: 90vw; /* Keep it from stretching too far on wide screens */
+        }
+
+        /* Style for each grid cell */
+        .grid-cell {
+            position: relative;
+            aspect-ratio: 1 / 1; /* Makes the cells square */
+            background-color: #2d3748; /* Darker cell background */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-radius: 0.5rem;
+            font-weight: 600;
+            font-size: clamp(0.7rem, 2vw, 1.5rem); /* Responsive font size */
+            transition: transform 0.2s, box-shadow 0.2s;
+            cursor: default;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .grid-cell .key {
+            font-size: 0.7em;
+            opacity: 0.8;
+            margin-bottom: 0.2em;
+        }
+
+        .grid-cell:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        .header-cell {
+            background-color: #4a5568; /* A different background for headers */
+            font-weight: 700;
+            font-size: clamp(0.6rem, 1.5vw, 1rem);
+            padding: 0.5rem;
+            text-align: center;
+            cursor: help;
+        }
+
+        /* Target only the top row (empty cell + column headers) to be half-height */
+        #grid-container > :nth-child(-n+4) {
+            aspect-ratio: 2 / 1;
+        }
+
+        .loading-message {
+            font-size: 1.5rem;
+            text-align: center;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.05); opacity: 0.8; }
+        }
+
+        .pulse-animation {
+            animation: pulse 1.5s infinite ease-in-out;
+        }
+
+        /* Tooltip container */
+        .tooltip {
+            visibility: hidden; /* Hidden by default */
+            opacity: 0;
+            width: max-content; /* Adjust width to content */
+            background-color: #1a202c; /* Dark background */
+            color: #fff;
+            text-align: left;
+            border-radius: 6px;
+            padding: 8px 12px;
+            position: absolute;
+            z-index: 10;
+            bottom: 105%; /* Position above the cell */
+            left: 50%;
+            transform: translateX(-50%);
+            transition: opacity 0.2s ease-in-out;
+            box-shadow: 0 5px 10px rgba(0,0,0,0.3);
+            font-size: 0.8rem; /* Smaller font for tooltip */
+            pointer-events: none; /* Prevent tooltip from interfering with mouse events */
+        }
+
+        /* Show the tooltip on hover */
+        .grid-cell:hover .tooltip {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        /* Tooltip list styling */
+        .tooltip ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+
+    </style>
+</head>
+<body>
+
+<div class="p-6">
+     <!-- Headline added here -->
+    <h1 class="text-3xl font-bold mb-6">GeoGrid Visualization - Best Scoring Answers</h1>
+    <!-- Main container for the grid visualization -->
+    <div id="grid-container" class="rounded-lg shadow-xl p-4">
+        <!-- Initial loading message -->
+        <div id="status-message" class="loading-message col-span-4 pulse-animation">
+            Loading grid data...
+        </div>
+    </div>
+</div>
+
+<script>
+    // Self-executing async function to handle the data fetching and rendering
+    (async function main() {
+        const statusMessage = document.getElementById('status-message');
+        const gridContainer = document.getElementById('grid-container');
+
+        try {
+            // Get game ID from URL query parameter, with a fallback to '1'
+            const urlParams = new URLSearchParams(window.location.search);
+            const gameId = urlParams.get('id') || '1';
+            
+            const boardApiUrl = `https://cdn-assets.teuteuf.fr/data/geogrid/boards/${gameId}.json`;
+            const rarityApiUrl = `https://api.geogridgame.com/api/game/rarity/${gameId}`;
+
+            statusMessage.textContent = `Fetching data for game ${gameId}...`;
+
+            // Fetch header data
+            const boardResponse = await fetch(boardApiUrl);
+            if (!boardResponse.ok) {
+                throw new Error(`HTTP error fetching board data! status: ${boardResponse.status}`);
+            }
+            const boardData = await boardResponse.json();
+
+            // Fetch rarity data
+            const rarityResponse = await fetch(rarityApiUrl);
+            if (!rarityResponse.ok) {
+                throw new Error(`HTTP error fetching rarity data! status: ${rarityResponse.status}`);
+            }
+            const rarityData = await rarityResponse.json();
+
+            // Remove the loading message and add Tailwind classes to the grid container
+            statusMessage.remove();
+            gridContainer.classList.add('bg-gray-800');
+            gridContainer.classList.add('shadow-lg');
+
+            // --- Render the 4x4 grid ---
+
+            // 1. Add top-left empty cell
+            const emptyCell = document.createElement('div');
+            gridContainer.appendChild(emptyCell);
+
+            // 2. Add column headers
+            boardData.columns.forEach(colData => {
+                const headerCell = document.createElement('div');
+                headerCell.className = 'grid-cell header-cell';
+                headerCell.textContent = colData.name;
+                gridContainer.appendChild(headerCell);
+            });
+
+            // 3. Add rows with headers and data cells
+            for (let i = 0; i < 3; i++) { // For each row
+                // Add row header
+                const rowHeaderCell = document.createElement('div');
+                rowHeaderCell.className = 'grid-cell header-cell';
+                rowHeaderCell.textContent = boardData.rows[i].name;
+                gridContainer.appendChild(rowHeaderCell);
+
+                // Add data cells for the current row
+                for (let j = 0; j < 3; j++) {
+                    const boxIndex = i * 3 + j + 1;
+                    const boxKey = `match_box_${boxIndex}`;
+                    const boxData = rarityData[boxKey];
+
+                    let lowestPercentage = Infinity;
+                    let lowestPercentageKey = '';
+                    const allPercentages = [];
+
+                    // Check if the data exists and has a 'total' property
+                    if (boxData && boxData.total && boxData.total > 0) {
+                        const denominator = boxData.total;
+                        
+                        // Iterate over each key in the data box
+                        for (const key in boxData) {
+                            // Exclude the 'total' key from the calculation
+                            if (key !== 'total' && typeof boxData[key] === 'number') {
+                                const currentPercentage = (boxData[key] / denominator) * 100;
+                                allPercentages.push({ key, percentage: currentPercentage });
+                                // Update the lowest percentage if the current one is lower
+                                if (currentPercentage < lowestPercentage) {
+                                    lowestPercentage = currentPercentage;
+                                    lowestPercentageKey = key;
+                                }
+                            }
+                        }
+                    } else {
+                        console.error(`Data for ${boxKey} is missing or invalid.`);
+                        lowestPercentage = 0;
+                        lowestPercentageKey = 'N/A';
+                    }
+
+                    // Create a div for the current grid cell
+                    const cell = document.createElement('div');
+                    cell.className = 'grid-cell';
+                    
+                    // Display the key and the lowest percentage, rounded to two decimal places
+                    const keyElement = document.createElement('div');
+                    keyElement.className = 'key';
+                    keyElement.textContent = lowestPercentageKey.toUpperCase();
+
+                    const percentageElement = document.createElement('div');
+                    percentageElement.textContent = `${lowestPercentage.toFixed(2)}%`;
+                    
+                    cell.appendChild(keyElement);
+                    cell.appendChild(percentageElement);
+
+                    // Create and populate the tooltip with all percentages
+                    const tooltip = document.createElement('div');
+                    tooltip.className = 'tooltip';
+
+                    if (allPercentages.length > 0) {
+                        const tooltipList = document.createElement('ul');
+                        allPercentages
+                            .sort((a, b) => a.percentage - b.percentage) // Sort by percentage asc
+                            .forEach(item => {
+                                const listItem = document.createElement('li');
+                                listItem.textContent = `${item.key.toUpperCase()}: ${item.percentage.toFixed(2)}%`;
+                                tooltipList.appendChild(listItem);
+                            });
+                        tooltip.appendChild(tooltipList);
+                    }
+                    cell.appendChild(tooltip);
+
+                    // Append the new cell to the grid container
+                    gridContainer.appendChild(cell);
+                }
+            }
+
+        } catch (error) {
+            console.error('An error occurred:', error);
+            // Display an error message to the user
+            statusMessage.textContent = `Error: Failed to load data. Please check the console for details.`;
+            statusMessage.classList.remove('pulse-animation');
+            statusMessage.classList.add('text-red-500');
+        }
+    })();
+</script>
+
+</body>
+</html>

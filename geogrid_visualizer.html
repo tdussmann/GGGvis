@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoGrid Visualization</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+   <style>
+        /* Custom styles to ensure full screen and proper centering */
+        body {
+            background-color: #1a202c; /* A dark background color */
+            color: #e2e8f0; /* Light text color */
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        /* Responsive grid adjustments */
+        #grid-container {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr); /* Changed to 4 columns for headers */
+            gap: 0.5rem; /* Gap between grid cells */
+            max-width: 70vw; /* Keep it from stretching too far on wide screens */
+        }
+
+        /* Style for each grid cell */
+        .grid-cell {
+            position: relative;
+            aspect-ratio: 1 / 1; /* Makes the cells square */
+            background-color: #2d3748; /* Darker cell background */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-radius: 0.5rem;
+            font-weight: 600;
+            font-size: clamp(0.7rem, 2vw, 1.5rem); /* Responsive font size */
+            transition: transform 0.2s, box-shadow 0.2s;
+            cursor: default;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .grid-cell .key {
+            font-size: 0.7em;
+            opacity: 0.8;
+            margin-bottom: 0.2em;
+        }
+
+        .grid-cell:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        .header-cell {
+            background-color: #4a5568; /* A different background for headers */
+            font-weight: 700;
+            font-size: clamp(0.6rem, 1.5vw, 1rem);
+            padding: 0.5rem;
+            text-align: center;
+            cursor: help;
+        }
+
+        /* Target only the top row (empty cell + column headers) to be half-height */
+        #grid-container > :nth-child(-n+4) {
+            aspect-ratio: 2 / 1;
+        }
+
+        .loading-message {
+            font-size: 1.5rem;
+            text-align: center;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.05); opacity: 0.8; }
+        }
+
+        .pulse-animation {
+            animation: pulse 1.5s infinite ease-in-out;
+        }
+
+        /* Tooltip container */
+        .tooltip {
+            visibility: hidden; /* Hidden by default */
+            opacity: 0;
+            width: max-content; /* Adjust width to content */
+            background-color: #1a202c; /* Dark background */
+            color: #fff;
+            text-align: left;
+            border-radius: 6px;
+            padding: 8px 12px;
+            position: absolute;
+            z-index: 10;
+            bottom: 105%; /* Position above the cell */
+            left: 50%;
+            transform: translateX(-50%);
+            transition: opacity 0.2s ease-in-out;
+            box-shadow: 0 5px 10px rgba(0,0,0,0.3);
+            font-size: 0.8rem; /* Smaller font for tooltip */
+            pointer-events: none; /* Prevent tooltip from interfering with mouse events */
+        }
+
+        /* Show the tooltip on hover */
+        .grid-cell:hover .tooltip {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        /* Tooltip list styling */
+        .tooltip ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+
+    </style>
+</head>
+<body>
+
+<div class="p-6">
+     <!-- Headline added here -->
+    <h1 class="text-3xl font-bold mb-6">GeoGrid Visualization - Best Scoring Answers</h1>
+    <!-- Main container for the grid visualization -->
+    <div id="grid-container" class="rounded-lg shadow-xl p-4">
+        <!-- Initial loading message -->
+        <div id="status-message" class="loading-message col-span-4 pulse-animation">
+            Loading grid data...
+        </div>
+    </div>
+</div>
+
+<script>
+    (async function main() {
+        const statusMessage = document.getElementById('status-message');
+        const gridContainer = document.getElementById('grid-container');
+
+        /**
+         * Processes the rarity data for a single grid box to find the best answer.
+         * @param {object} boxData - The rarity data for one box.
+         * @returns {{lowestPercentage: number, lowestPercentageKey: string, allPercentages: Array<{key: string, percentage: number}>}}
+         */
+        function processRarityBox(boxData) {
+            let lowestPercentage = Infinity;
+            let lowestPercentageKey = 'N/A';
+            const allPercentages = [];
+
+            if (boxData && boxData.total > 0) {
+                const denominator = boxData.total;
+                for (const key in boxData) {
+                    if (key !== 'total' && typeof boxData[key] === 'number') {
+                        const currentPercentage = (boxData[key] / denominator) * 100;
+                        allPercentages.push({ key, percentage: currentPercentage });
+                        if (currentPercentage < lowestPercentage) {
+                            lowestPercentage = currentPercentage;
+                            lowestPercentageKey = key;
+                        }
+                    }
+                }
+            } else {
+                lowestPercentage = 0;
+            }
+            return { lowestPercentage, lowestPercentageKey, allPercentages };
+        }
+
+        /**
+         * Creates a DOM element for a data cell, including its tooltip.
+         * @param {object} boxData - The rarity data for one box.
+         * @returns {HTMLDivElement} The complete cell element.
+         */
+        function createDataCell(boxData) {
+            const { lowestPercentage, lowestPercentageKey, allPercentages } = processRarityBox(boxData);
+
+            const cell = document.createElement('div');
+            cell.className = 'grid-cell';
+
+            const keyElement = document.createElement('div');
+            keyElement.className = 'key';
+            keyElement.textContent = lowestPercentageKey.toUpperCase();
+
+            const percentageElement = document.createElement('div');
+            percentageElement.textContent = `${lowestPercentage.toFixed(2)}%`;
+
+            cell.append(keyElement, percentageElement);
+
+            if (allPercentages.length > 0) {
+                const tooltip = document.createElement('div');
+                tooltip.className = 'tooltip';
+                const tooltipList = document.createElement('ul');
+                allPercentages
+                    .sort((a, b) => a.percentage - b.percentage)
+                    .forEach(item => {
+                        const listItem = document.createElement('li');
+                        listItem.textContent = `${item.key.toUpperCase()}: ${item.percentage.toFixed(2)}%`;
+                        tooltipList.appendChild(listItem);
+                    });
+                tooltip.appendChild(tooltipList);
+                cell.appendChild(tooltip);
+            }
+
+            return cell;
+        }
+
+        /**
+         * Creates a DOM element for a header cell.
+         * @param {string} text - The text content for the header.
+         * @returns {HTMLDivElement} The header cell element.
+         */
+        function createHeaderCell(text) {
+            const headerCell = document.createElement('div');
+            headerCell.className = 'grid-cell header-cell';
+            headerCell.textContent = text;
+            return headerCell;
+        }
+
+        try {
+            const urlParams = new URLSearchParams(window.location.search);
+            const gameId = urlParams.get('id') || '1';
+
+            // Get the base URL of the function by stripping any query parameters from the current URL.
+            const baseUrl = window.location.href.split('?')[0];
+
+            const boardApiUrl = `${baseUrl}/proxy/board/${gameId}`;
+            const rarityApiUrl = `${baseUrl}/proxy/rarity/${gameId}`;
+
+            statusMessage.textContent = `Fetching data for game ${gameId}...`;
+
+            // Fetch board and rarity data in parallel for faster loading
+            const [boardResponse, rarityResponse] = await Promise.all([
+                fetch(boardApiUrl),
+                fetch(rarityApiUrl)
+            ]);
+
+            if (!boardResponse.ok) throw new Error(`Board API error! status: ${boardResponse.status}`);
+            if (!rarityResponse.ok) throw new Error(`Rarity API error! status: ${rarityResponse.status}`);
+
+            const [boardData, rarityData] = await Promise.all([
+                boardResponse.json(),
+                rarityResponse.json()
+            ]);
+
+            statusMessage.remove();
+            gridContainer.classList.add('bg-gray-800', 'shadow-lg');
+
+            // --- Render Grid using Helper Functions ---
+            gridContainer.appendChild(document.createElement('div')); // Top-left empty cell
+            boardData.columns.forEach(col => gridContainer.appendChild(createHeaderCell(col.name)));
+
+            for (let i = 0; i < 3; i++) {
+                gridContainer.appendChild(createHeaderCell(boardData.rows[i].name));
+                for (let j = 0; j < 3; j++) {
+                    const boxIndex = i * 3 + j + 1;
+                    const boxKey = `match_box_${boxIndex}`;
+                    gridContainer.appendChild(createDataCell(rarityData[boxKey]));
+                }
+            }
+
+        } catch (error) {
+            console.error('An error occurred:', error);
+            statusMessage.textContent = `Error: Failed to load data. Please check the console for details.`;
+            statusMessage.classList.remove('pulse-animation');
+            statusMessage.classList.add('text-red-500');
+        }
+    })();
+</script>
+
+</body>
+</html>
